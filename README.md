@@ -1,4 +1,4 @@
-# System Design Checker — full-stack beta
+# ArchTech
 
 A visual software-architecture editor with real-time connection checks, server-side validation, SQLite persistence and shareable read-only designs. This version preserves the original drag-and-drop editor and adds a small full-stack workspace. **Public guest beta** — not an account-based SaaS yet.
 
