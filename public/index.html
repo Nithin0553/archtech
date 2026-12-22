@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>System design checker</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>System Design Checker <span class="version">BETA</span></h1>
+      <p>Build an architecture by connecting components. Supported patterns turn green; unsupported connections are rejected. Review, save, and share your designs.</p>
+    </div>
+    <div class="tools">
+      <button id="review" title="Validate the complete architecture on the server">Review design</button>
+      <button id="undo">Undo</button>
+      <button id="example">Load example</button>
+      <button id="copy">Copy as text</button>
+      <button id="clear">Clear</button>
+    </div>
+  </header>
+  <div class="workspace" id="workspace">
+    <div class="workspace-title"><label for="project-title">Project</label><input id="project-title" maxlength="80" value="Untitled architecture" autocomplete="off" aria-label="Project name"></div>
+    <select id="project-list" aria-label="Saved projects"><option value="">My saved projects</option></select>
+    <button id="new-project">New</button>
+    <button id="save-project" class="primary">Save project</button>
+    <button id="share-project">Share read-only</button>
+    <button id="unshare-project" hidden>Unshare</button>
+    <button id="delete-project" hidden>Delete saved</button>
+    <small id="cloud-status" role="status" aria-live="polite">Connecting…</small>
+  </div>
+  <div id="share-result" hidden></div>
+  <div class="app">
+    <aside>
+      <div class="groups" id="palette"></div>
+      <form id="custom">
+        <label for="cname">Add your own</label>
+        <div class="row"><input id="cname" maxlength="40" placeholder="e.g. Redis, Stripe" autocomplete="off"><button>Add</button></div>
+      </form>
+    </aside>
+    <main>
+      <div id="verdict" role="status" aria-live="polite"></div>
+      <div class="scroller" id="scroller">
+        <div id="canvas">
+          <div class="layers" aria-hidden="true"><div>Clients</div><div>Edge</div><div>Application</div><div>Data and messaging</div></div>
+          <svg id="wires" aria-label="Connections"></svg>
+        </div>
+      </div>
+      <div class="foot"><span id="summary"></span><span>Checks follow common real-world patterns, including basic security.</span></div>
+    </main>
+  </div>
+</div>
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
