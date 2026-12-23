@@ -1,95 +1,71 @@
-# ArchTech
+# Archtech
 
-A visual software-architecture editor with real-time connection checks, server-side validation, SQLite persistence and shareable read-only designs. This version preserves the original drag-and-drop editor and adds a small full-stack workspace. **Public guest beta** — not an account-based SaaS yet.
+Archtech is a visual software architecture editor with drag-and-drop components, deterministic connection validation, suggested connection fixes, server-side reviews, guest project storage, and read-only share links.
+
+**Status:** Full-stack beta / production-hardening candidate. This repository does **not** yet provide user accounts, recoverable identity, collaborative editing, or production service guarantees. Read [Production readiness and release gates](docs/PRODUCTION_RELEASE.md) before a public launch.
 
 ## Stack
 
-- **Frontend:** original HTML, CSS, vanilla JavaScript, SVG canvas.
-- **Shared rule engine:** `shared/engine.js` is loaded by the browser and by Node.js. The registered types and rules have one source of truth.
-- **Backend:** dependency-free Node.js HTTP API (Node 22.13+).
-- **Database:** SQLite (`node:sqlite`); single-instance deployment with a persistent disk/volume.
-- **Authentication:** randomly generated 256-bit bearer cookie, stored only as a SHA-256 hash on the server. `HttpOnly`, `SameSite=Lax`, `Secure` under HTTPS. There are **no login accounts** yet.
-- **Sharing:** unguessable, revocable read-only URL `/s/<token>`.
-- **Tests:** built-in `node:test`; GitHub Actions CI.
+- Frontend: original HTML, CSS, vanilla JavaScript, SVG editor. Optional light/dark theme.
+- Shared deterministic rules: `shared/engine.js` used by browser and Node.js. Its rule logic is unchanged by this patch.
+- Server: dependency-free Node.js HTTP API (Node 22.13+).
+- Persistence: `node:sqlite` in a **single-instance** process with a persistent database volume.
+- Guest identity: random `sdc_sid` HttpOnly cookie; no sign-in or recovery yet.
+- Testing: Node.js `node:test` integration/unit tests, GitHub Actions CI.
 
-## Run locally
+## Local use (no dependency installation)
 
-Requirements: Node.js 22.13 or newer. No `npm install` required.
+With Node.js >=22.13 already installed:
 
 ```bash
 npm start
-```
-
-Open `http://localhost:3000` (or set `PORT` first). The database is created at `./data/app.sqlite`. This folder is git-ignored.
-
-```bash
+# http://localhost:3000
 npm test
 npm run check
+npm run preflight
 ```
 
-### Using the editor
+The default database is `./data/app.sqlite`, which is ignored by Git. Your browser's original `system-design-checker-v1` draft key remains supported.
 
-1. Add components and draw connections as before. Local edits are saved as a browser draft.
-2. Click **Review design** to request a complete server-side architecture check.
-3. Change the project title and click **Save project** to store it in the server database.
-4. Choose **My saved projects** to reopen your designs from this browser.
-5. Click **Share read-only** to create a link to a snapshot of the saved project. Saving subsequent changes updates what that link shows. **Unshare** immediately revokes the link.
-6. To create another project click **New**; to remove one from the server click **Delete saved**.
+## Editor
+
+- Add components, drag or select them to connect, inspect refusals, and apply supported suggestions.
+- Use **Starter templates** to start from typical designs, or keep a custom canvas.
+- **Review design** checks the full graph on the server and opens a detailed report. Download results as JSON.
+- **Save project** persists the current diagram to the browser's guest workspace. **My saved projects** reopens projects in this browser. A selected project remains selected after refreshing the page.
+- **Project history** reads earlier saved revisions and loads a snapshot. Saving it makes a *new* revision. Concurrent stale updates receive HTTP 409 instead of silently overwriting a newer version.
+- **Share read-only** creates an unguessable link. **Unshare** revokes it. Shared diagrams can be forwarded by recipients: do not include secrets.
+- **Export JSON** creates an editable interchange file. **Import JSON** opens a new, unsaved project. **Export SVG/PNG** generates static images (these are diagram exports, not pixel-perfect browser screenshots).
+- **New** starts a separate unsaved project; **Delete saved** intentionally removes the active project and its history.
 
 ## API
 
-All JSON endpoints live under `/api`. Saved projects are scoped to the session cookie and cannot be enumerated by another guest.
-
-| Method | Endpoint | Purpose |
+| Method | Path | Description |
 | --- | --- | --- |
 | GET | `/api/health` | Health check |
-| GET | `/api/session` | Create / use the guest cookie |
-| GET | `/api/projects` | List current guest projects |
-| POST | `/api/projects` | Save a new project `{title,diagram}` |
-| GET | `/api/projects/:id` | Load a private project |
-| PUT | `/api/projects/:id` | Update a project `{title,diagram}` |
-| DELETE | `/api/projects/:id` | Delete a private project |
-| POST | `/api/projects/:id/share` | Create or return read-only share path |
-| DELETE | `/api/projects/:id/share` | Revoke read-only sharing |
-| GET | `/api/shared/:token` | Read a shared project without login |
-| POST | `/api/validate` | Return `{valid,errors,warnings,summary}` for a diagram |
+| GET | `/api/session` | Create/reuse guest workspace |
+| GET / POST | `/api/projects` | List/create guest projects |
+| GET / PUT / DELETE | `/api/projects/:id` | Read/update/delete project |
+| GET | `/api/projects/:id/revisions` | List previous revisions |
+| GET | `/api/projects/:id/revisions/:number` | Read a prior snapshot |
+| POST / DELETE | `/api/projects/:id/share` | Share/revoke |
+| GET | `/api/shared/:token` | Public read-only design |
+| POST | `/api/validate` | Validate a graph |
 
-The server bounds request size, component count and node fields, uses parameterized SQL, checks browser request origins, rejects unsupported methods, avoids open CORS, sends common security headers, and implements a basic in-memory rate limit.
+For updates, `PUT /api/projects/:id` accepts optional `expectedRevision` alongside `{title,diagram}`. Stale clients receive a 409 `REVISION_CONFLICT`. The field is optional to preserve compatibility with earlier clients; current frontend always sends it when known.
 
-## Railway deployment — recommended for this SQLite beta
+## Storage and upgrades
 
-**Prerequisite:** publish this project's files into a new GitHub repository you own, then connect it to Railway. This version is intentionally a *single container* with a *persistent volume*; **do not scale to multiple instances** with this SQLite architecture.
+Existing `app.sqlite` guest sessions, projects, share tokens and draft keys are kept. SQLite schema version 1 adds a `revision` column and a `project_revisions` table without dropping or rewriting existing projects. The app migrates at startup; **backup before running a new version on a real database**. Guest workspaces can become inaccessible if users lose their cookie; no recovery is implemented yet.
 
-1. Create a new Railway project and add a service from that GitHub repository.
-2. Railway auto-detects the root `Dockerfile`. `railway.toml` specifies `/api/health` as the deployment health check.
-3. **Create and attach a persistent Railway volume to the app service at `/data`.** The Docker entrypoint allows the unprivileged Node user to write to this directory. Without this step the database is lost when the container is replaced.
-4. In service variables set `DATA_DIR=/data` and `NODE_ENV=production` (these defaults are also in the Dockerfile). Railway injects `PORT` automatically.
-5. Generate a public HTTPS domain in the service Networking settings. Visit `/api/health`, load the editor, save a design, refresh, then test it in another guest browser. Check share/revoke behavior.
-6. Configure backups/restore testing for the attached volume, set resource-use alerts, and add error monitoring before marketing the site broadly.
+Manual consistent backup (place the output in separate storage for actual disaster recovery):
 
-See Railway's [Dockerfile](https://docs.railway.com/builds/dockerfiles), [Volumes](https://docs.railway.com/volumes) and [Healthchecks](https://docs.railway.com/deployments/healthchecks) documentation. A Railway service can consume paid resources depending on the plan and usage; review plan settings before deploying.
-
-## Production limitations / next milestones
-
-- **Guest-only identity:** If the user deletes the cookie, changes browser, or waits until the cookie expires, they lose access to those saved projects (but the server may still retain the data). No recovery flow, email login or account sync is implemented.
-- **Data handling:** Tell users not to save company secrets or confidential architecture. Shared URLs may be forwarded. Add a privacy policy, terms, retention policy and support email before a wide release.
-- **Database:** This beta uses one SQLite file on one instance. Plan migration to managed PostgreSQL when account management, concurrency or multi-region scaling is needed.
-- **Security and availability:** Code has basic browser/API protections but has not received an independent security review, load testing, automated DB backups or abuse monitoring. The checker itself verifies registered architecture patterns, not complete production correctness.
-- **Schema evolution:** Current initialization creates a schema if absent; add versioned migrations before modifying existing tables.
-- **Future:** authentication, account recovery, project history, explicit export/import, collaborative editing, contextual architecture reports, and public template gallery.
-
-## Project files
-
-```text
-public/
-  index.html          UI and project toolbar
-  styles.css          Original design plus workspace styles
-  app.js              Canvas, interactions, project saving/sharing
-shared/engine.js      Shared component types, rules, validation
-server/index.js       Node HTTP API, session handling, SQLite
-server/entrypoint.sh  Secure volume ownership + user privilege drop
-Dockerfile            Production container
-railway.toml          Railway build and healthcheck configuration
-tests/app.test.js     Unit and integration tests
-.github/workflows/    CI
+```bash
+npm run backup -- /path/to/archtech-backup.sqlite
 ```
+
+Full deployment preparation, operational gates, data safety and rollback details: [docs/PRODUCTION_RELEASE.md](docs/PRODUCTION_RELEASE.md).
+
+## Deployment status
+
+The existing Dockerfile and Railway configuration remain available for a future **single-process** persistent-volume beta deployment. This patch does not deploy, create cloud resources, create credentials, install dependencies, or change GitHub. Public deployment needs a separate authorized rollout and the release gates above. Do not advertise this version as a security-certified production SaaS.

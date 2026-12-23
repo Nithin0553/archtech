@@ -2,7 +2,12 @@ const Engine = window.SystemDesignEngine;
 if (!Engine) throw new Error('Shared architecture rules failed to load.');
 const {T,CLIENTS,DATA,PRIVATE,PASS,EDGE,RULES,CLAIMS,GUESS,guessType} = Engine;
 /* ---------- state ---------- */
-const KEY = 'system-design-checker-v1';
+const KEY = 'system-design-checker-v1'; // legacy key intentionally retained
+const storageGet=k=>{try{return localStorage.getItem(k);}catch{return null;}};
+const storageSet=(k,v)=>{try{localStorage.setItem(k,v);}catch{}};
+const storageRemove=k=>{try{localStorage.removeItem(k);}catch{}};
+const Exporter = window.ArchtechExport;
+if (!Exporter) throw new Error('Export tools failed to load.');
 const shareToken = location.pathname.match(/^\/s\/([a-zA-Z0-9_-]{20,64})$/)?.[1] || null;
 let S = {nodes:[], edges:[], n:1};
 let history = [], selected = null, selectedEdge = null, flash = null, flashTimer = 0;
@@ -40,7 +45,9 @@ function applySuggestion(sg){
     const same = S.nodes.filter(n => n.type === type && !n.custom && !n.blocked && n.id !== s.id && n.id !== e.id);
     return same.find(n => reaches(s.id, n.id)) || same[0] || makeNode(type);
   };
+  const original = JSON.stringify(S);
   const wire = (f, t) => {
+    if (!RULES[f.type]?.[t.type]) return false;
     if (linked(f.id, t.id) || (!sg.hub && reaches(f.id, t.id))) return true;
     if (structureProblem(f, t)) return false;
     S.edges.push({from:f.id, to:t.id, label:RULES[f.type][t.type].label}); f.bad = t.bad = false; return true;
@@ -49,7 +56,7 @@ function applySuggestion(sg){
   if (sg.hub){ const h = get(sg.hub); ok = wire(h, s) && wire(h, e); }
   else { const chain = [s, ...sg.via.map(get), e]; ok = chain.slice(1).every((n, i) => wire(chain[i], n)); }
   if (ok) say({kind:'ok', title:'Fixed', text:`${s.name} and ${e.name} are now connected in a way that works.`});
-  else say({kind:'bad', title:'Still not possible', text:'That change would expose a data store. Remove the public path to it first.'});
+  else { S = JSON.parse(original); say({kind:'bad', title:'Still not possible', text:'The suggested change could not be applied safely.'}); }
   selected = selectedEdge = null; save(); render();
 }
 
@@ -126,6 +133,7 @@ function edgeActions(edge){
   return list;
 }
 function pickEdge(edge){
+  if (shareToken) return;
   selected = null; selectedEdge = edge;
   const f = byId(edge.from), t = byId(edge.to);
   say({kind:'ok', title:`${f.name} → ${t.name}`, text:RULES[f.type][t.type].note || edge.label, actions:shareToken ? [] : edgeActions(edge)});
@@ -184,7 +192,7 @@ function selectNode(id){
   const n = byId(id);
   const del = {label:'Delete', run:() => removeNode(id)};
   if (n.blocked) say({kind:'bad', title:`Not possible: ${n.name}`, text:n.blocked + " It can't be attached to anything.", actions:[del]});
-  else if (n.pending) say({title:`Checking ${n.name}…`, text:'Claude is deciding what kind of component this is.', actions:[del]});
+  else if (n.pending) say({title:`Checking ${n.name}…`, text:'Checking the component type.', actions:[del]});
   else if (!n.type) say({title:`What is ${n.name}?`, text:"It isn't a name I recognise. Choose what it behaves like and it will be checked the same way.", extra:typePicker(n), actions:[del]});
   else {
     const sends = S.edges.filter(e => e.from === id).map(e => byId(e.to).name);
@@ -226,7 +234,7 @@ async function judge(id, name){
   } catch {}
   const node = byId(id); if (!node) return;
   node.pending = false;
-  if (out?.possible === false) node.blocked = 'Claude says: ' + String(out.reason || 'this is not practical to build.');
+  if (out?.possible === false) node.blocked = 'Classification result: ' + String(out.reason || 'this is not practical to build.');
   else if (out && Object.hasOwn(T, out.type)) setType(node, out.type);
   save();
   if (selected === id) selectNode(id); else render();
@@ -340,6 +348,7 @@ function preview(a, b){
   return r.kind === 'ok' ? 'over-ok' : r.kind === 'bad' ? 'over-no' : null;
 }
 function activate(id){
+  if (shareToken) return;
   if (selected && selected !== id){
     const a = byId(selected), b = byId(id);
     if (a && a.type && b.type) return connect(a.id, b.id);
@@ -349,7 +358,7 @@ function activate(id){
 }
 function bindNode(el, id){
   el.addEventListener('pointerdown', ev => {
-    if (ev.button) return;
+    if (shareToken || ev.button) return;
     ev.preventDefault(); el.focus({preventScroll:true});
     const n = byId(id), start = {x:ev.clientX, y:ev.clientY, nx:n.x, ny:n.y};
     let moved = false, over = null;
@@ -385,6 +394,7 @@ function bindNode(el, id){
     el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
   });
   el.addEventListener('keydown', ev => {
+    if (shareToken) return;
     if (ev.key === 'Enter' || ev.key === ' '){ ev.preventDefault(); activate(id); }
     if (ev.key === 'Delete' || ev.key === 'Backspace'){ ev.preventDefault(); removeNode(id); }
   });
@@ -452,7 +462,21 @@ function loadExample(){
   say({title:'Example design', text:'Try it: drag Cache onto Service and it connects. Drag Cache onto Web app and it is refused.'});
   save(); render();
 }
-$('example').onclick = () => { remember(); loadExample(); };
+const templatePicker=$('template-picker');
+templatePicker.append(...window.ArchtechTemplates.definitions.map(t=>new Option(t.title,t.id)));
+templatePicker.onchange=()=>{
+  const id=templatePicker.value;templatePicker.value='';
+  if (!id || shareToken)return;
+  if (!confirm('Replace the current canvas with this starter architecture? Save your design first if needed.'))return;
+  remember();S=window.ArchtechTemplates.createTemplate(id,Engine);
+  selected=selectedEdge=flash=null;
+  cloudProjectId=null;cloudRevision=null;cloudShared=false;
+  storageRemove(ACTIVE_PROJECT_KEY);$('project-list').value='';$('history-list').hidden=true;
+  $('project-title').value=window.ArchtechTemplates.definitions.find(t=>t.id===id).title;
+  $('share-result').hidden=true;
+  save();render();setProjectControls();
+  say({kind:'ok',title:'Starter architecture loaded',text:'Edit it, review the design and save it as a new project.'});
+};
 $('clear').onclick = () => { remember(); S = {nodes:[], edges:[], n:S.n}; selected = selectedEdge = flash = null; say({title:'Empty canvas', text:'Add a component from the list to start. Undo brings the last design back.'}); save(); render(); };
 $('undo').onclick = () => {
   if (!history.length) return;
@@ -468,6 +492,62 @@ $('copy').onclick = async () => {
     const area = document.createElement('textarea'); area.value = text; area.rows = 4; area.readOnly = true; area.setAttribute('aria-label', 'Design as text');
     say({title:'Copy this text', extra:area}); area.select();
   }
+};
+
+/* ---------- portable exports, imports and theme ---------- */
+function downloadFile(name, blob){
+  const link=document.createElement('a'),url=URL.createObjectURL(blob);
+  link.href=url;link.download=name;document.body.append(link);link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+function safeFilename(){
+  return ($('project-title').value.trim()||'architecture').replace(/[^a-z0-9_-]+/gi,'-').slice(0,60)||'architecture';
+}
+$('export-json').onclick=()=>{
+  try{downloadFile(safeFilename()+'.json',new Blob([Exporter.toJson(S,$('project-title').value)],{type:'application/json'}));say({kind:'ok',title:'JSON exported',text:'This file can be imported into Archtech.'});}
+  catch(err){say({kind:'bad',title:'Export failed',text:err.message});}
+};
+$('export-svg').onclick=()=>{
+  try{downloadFile(safeFilename()+'.svg',new Blob([Exporter.toSvg(S,$('project-title').value,document.documentElement.dataset.theme==='dark')],{type:'image/svg+xml'}));say({kind:'ok',title:'SVG exported'});}
+  catch(err){say({kind:'bad',title:'Export failed',text:err.message});}
+};
+$('export-png').onclick=async()=>{
+  try{
+    const svg=Exporter.toSvg(S,$('project-title').value,document.documentElement.dataset.theme==='dark');
+    const source=new Blob([svg],{type:'image/svg+xml'}),url=URL.createObjectURL(source),img=new Image();
+    try {
+      await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=()=>reject(new Error('Image conversion failed'));img.src=url;});
+      const canvas=document.createElement('canvas');canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;
+      canvas.getContext('2d').drawImage(img,0,0);
+      const png=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+      if (!png)throw new Error('The browser could not create a PNG.');
+      downloadFile(safeFilename()+'.png',png);
+      say({kind:'ok',title:'PNG exported'});
+    } finally {URL.revokeObjectURL(url);}
+  }catch(err){say({kind:'bad',title:'PNG export failed',text:err.message});}
+};
+$('import-trigger').onclick=()=>$('import-file').click();
+$('import-file').onchange=async()=>{
+  const file=$('import-file').files?.[0];$('import-file').value='';
+  if (!file)return;
+  if (file.size>300000)return say({kind:'bad',title:'Import failed',text:'JSON file is too large.'});
+  try {
+    const {diagram,title}=Exporter.importJson(await file.text());
+    for (const n of diagram.nodes) if (n.type!=null && !Object.hasOwn(T,n.type))throw new Error(`Unsupported component type: ${n.type}`);
+    if (!confirm('Import this design as a NEW unsaved project? Your current draft will be replaced.'))return;
+    cloudProjectId=null;cloudRevision=null;cloudShared=false;storageRemove(ACTIVE_PROJECT_KEY);
+    $('project-list').value='';$('history-list').hidden=true;$('share-result').hidden=true;
+    loadIntoCanvas(diagram,title);setProjectControls();
+    say({kind:'ok',title:'Design imported',text:'Review it, then click Save project to store it on the server.'});
+  }catch(err){say({kind:'bad',title:'Import failed',text:err.message});}
+};
+const themeKey='archtech-theme';
+const savedTheme=storageGet(themeKey);
+if (savedTheme==='dark'||savedTheme==='light')document.documentElement.dataset.theme=savedTheme;
+$('theme').onclick=()=>{
+  const current=window.getComputedStyle(document.documentElement).colorScheme.includes('dark')?'dark':'light';
+  const next=current==='dark'?'light':'dark';
+  document.documentElement.dataset.theme=next;storageSet(themeKey,next);
 };
 
 /* ---------- start ---------- */
@@ -487,7 +567,9 @@ document.fonts?.ready.then(drawWires);
 
 
 /* ---------- cloud workspace (guest account, persistent server database) ---------- */
-let cloudProjectId = null;
+const ACTIVE_PROJECT_KEY = 'archtech-active-project-id';
+let cloudProjectId = storageGet(ACTIVE_PROJECT_KEY) || null;
+let cloudRevision = null;
 let cloudConnected = false;
 let cloudProjects = [];
 let cloudShared = false;
@@ -521,26 +603,52 @@ async function refreshCloudList(){
   cloudProjects=data.projects;
   $('project-list').replaceChildren(new Option('My saved projects',''), ...cloudProjects.map(p=>new Option(p.title,p.id)));
   $('project-list').value=cloudProjectId||'';
-  cloudShared=!!cloudProjects.find(p=>p.id===cloudProjectId)?.shared;
+  const current=cloudProjects.find(p=>p.id===cloudProjectId);
+  if (!current) {cloudProjectId=null;cloudRevision=null;storageRemove(ACTIVE_PROJECT_KEY);}
+  else cloudRevision=current.revision;
+  cloudShared=!!current?.shared;
   setProjectControls();
 }
+async function refreshHistory(){
+  const el=$('history-list');
+  if (!cloudProjectId) {el.hidden=true;return;}
+  const data=await api('GET','/api/projects/'+cloudProjectId+'/revisions');
+  el.replaceChildren(new Option('Project history',''),...data.revisions.map(r=>new Option(`Version ${r.revision} · ${r.title}`,String(r.revision))));
+  el.hidden=!data.revisions.length;
+  el.value='';
+}
+$('history-list').onchange=()=>{
+  const version=$('history-list').value;
+  if (!version || !cloudProjectId)return;
+  if (!confirm(`Load version ${version} into the editor? Save your current changes first if needed.`)) { $('history-list').value='';return; }
+  cloudAction(async()=>{
+    const previous=await api('GET',`/api/projects/${cloudProjectId}/revisions/${version}`);
+    loadIntoCanvas(previous.diagram,previous.title);
+    say({title:`Version ${version} loaded`,text:'This is an earlier snapshot. Click Save project to restore it as a new revision.'});
+    $('history-list').value='';
+  },'Loading revision');
+};
 async function cloudAction(work, label){
   try {status(label+'…'); await work();status('Private workspace · saved on server when you click Save');}
   catch(err){status('Server error · local draft is still kept in this browser');say({kind:'bad',title:'Could not '+label.toLowerCase(),text:err.message});}
 }
 async function saveCloud(){
   const title=activeName();
-  const body={title,diagram:S};
+  const body={title,diagram:S,...(cloudProjectId && cloudRevision ? {expectedRevision:cloudRevision}:{})};
   const data=cloudProjectId ? await api('PUT','/api/projects/'+cloudProjectId,body) : await api('POST','/api/projects',body);
   cloudProjectId=data.project.id;
+  cloudRevision=data.project.revision;
+  storageSet(ACTIVE_PROJECT_KEY,cloudProjectId);
   await refreshCloudList();
+  await refreshHistory();
   say({kind:'ok',title:'Project saved',text:`“${title}” is stored in your private guest workspace. Your project stays associated with this browser.`});
   return data;
 }
 $('save-project').onclick=()=>cloudAction(saveCloud,'Saving project');
 $('new-project').onclick=()=>{
   if (!confirm('Start a new design? Your current local draft will be replaced. Save it first if needed.')) return;
-  cloudProjectId=null;cloudShared=false;$('project-title').value='Untitled architecture';
+  cloudProjectId=null;cloudRevision=null;cloudShared=false;storageRemove(ACTIVE_PROJECT_KEY);
+  $('history-list').hidden=true;$('project-title').value='Untitled architecture';
   $('project-list').value='';$('share-result').hidden=true;
   remember();S={nodes:[],edges:[],n:1};selected=selectedEdge=flash=null;save();render();setProjectControls();
   say({title:'New architecture',text:'Add components, connect them, then save your project.'});
@@ -551,7 +659,10 @@ $('project-list').onchange=()=>{
   cloudAction(async()=>{
     const data=await api('GET','/api/projects/'+id);
     cloudProjectId=id;
+    cloudRevision=data.project.revision;
+    storageSet(ACTIVE_PROJECT_KEY,id);
     loadIntoCanvas(data.diagram,data.project.title);
+    await refreshHistory();
     cloudShared=data.project.shared;
     setProjectControls();
     $('share-result').hidden=true;
@@ -578,12 +689,32 @@ $('delete-project').onclick=()=>{
   if(!cloudProjectId || !confirm('Delete this saved project? Shared links will stop working.'))return;
   cloudAction(async()=>{
     await api('DELETE','/api/projects/'+cloudProjectId);
-    cloudProjectId=null;cloudShared=false;await refreshCloudList();
+    cloudProjectId=null;cloudRevision=null;cloudShared=false;storageRemove(ACTIVE_PROJECT_KEY);$('history-list').hidden=true;await refreshCloudList();
     say({title:'Saved project deleted',text:'The architecture remains on your canvas as an unsaved local draft.'});
   },'Deleting project');
 };
+let lastReview=null;
+function showReviewReport(result){
+  lastReview=result;
+  const panel=$('review-details'),container=$('review-report');container.replaceChildren();
+  const totals=document.createElement('p');
+  totals.textContent=`${result.summary.nodes} components · ${result.summary.edges} connections · ${result.errors.length} errors · ${result.warnings.length} warnings`;
+  container.append(totals);
+  for(const [name,items] of [['Errors',result.errors],['Warnings',result.warnings]]){
+    if (!items.length)continue;
+    const h=document.createElement('strong');h.textContent=name;container.append(h);
+    const list=document.createElement('ol');
+    for(const item of items){const li=document.createElement('li');li.textContent=item.message;list.append(li);}
+    container.append(list);
+  }
+  panel.hidden=false;panel.open=true;
+}
+$('download-review').onclick=()=>{
+  if (lastReview)downloadFile(safeFilename()+'-review.json',new Blob([JSON.stringify(lastReview,null,2)+'\n'],{type:'application/json'}));
+};
 $('review').onclick=()=>cloudAction(async()=>{
   const result=await api('POST','/api/validate',{diagram:S});
+  showReviewReport(result);
   const problems=result.errors.map(x=>x.message),warnings=result.warnings.map(x=>x.message);
   say({kind:problems.length?'bad':result.warnings.length?'info':'ok',title:problems.length?`${problems.length} architecture problem(s) found`:result.warnings.length?`No invalid connections · ${warnings.length} warning(s)`:'Architecture checks passed',
     text:[...problems.slice(0,3),...warnings.slice(0,2)].join('  •  ') || 'All connections follow the registered rules. This does not guarantee production security, reliability or performance.'});
@@ -603,6 +734,7 @@ async function initCloud(){
     await api('GET','/api/session');
     cloudConnected=true;
     await refreshCloudList();
+    if (cloudProjectId) await refreshHistory();
     status('Private guest workspace · projects saved on this browser’s session');
   }catch{status('Offline draft · run the Node.js server to save projects');setProjectControls();}
 }

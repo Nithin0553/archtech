@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>System design checker</title>
+<title>Archtech — Visual system architecture editor</title>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css">
 </head>
@@ -11,20 +11,27 @@
 <div class="wrap">
   <header>
     <div>
-      <h1>System Design Checker <span class="version">BETA</span></h1>
+      <h1>Archtech <span class="version">BETA</span></h1>
       <p>Build an architecture by connecting components. Supported patterns turn green; unsupported connections are rejected. Review, save, and share your designs.</p>
     </div>
     <div class="tools">
       <button id="review" title="Validate the complete architecture on the server">Review design</button>
       <button id="undo">Undo</button>
-      <button id="example">Load example</button>
+      <select id="template-picker" aria-label="Starter architectures"><option value="">Starter templates</option></select>
       <button id="copy">Copy as text</button>
+      <button id="export-json" title="Download your editable design">Export JSON</button>
+      <button id="export-svg" title="Download a scalable architecture image">Export SVG</button>
+      <button id="export-png" title="Download an architecture image">Export PNG</button>
+      <button id="import-trigger" title="Import a previously exported JSON design">Import JSON</button>
+      <input id="import-file" type="file" accept=".json,application/json" hidden aria-label="Import architecture JSON">
+      <button id="theme" title="Switch color theme" aria-label="Switch between light and dark themes">Theme</button>
       <button id="clear">Clear</button>
     </div>
   </header>
   <div class="workspace" id="workspace">
     <div class="workspace-title"><label for="project-title">Project</label><input id="project-title" maxlength="80" value="Untitled architecture" autocomplete="off" aria-label="Project name"></div>
     <select id="project-list" aria-label="Saved projects"><option value="">My saved projects</option></select>
+    <select id="history-list" aria-label="Project revisions" hidden><option value="">Project history</option></select>
     <button id="new-project">New</button>
     <button id="save-project" class="primary">Save project</button>
     <button id="share-project">Share read-only</button>
@@ -33,6 +40,7 @@
     <small id="cloud-status" role="status" aria-live="polite">Connecting…</small>
   </div>
   <div id="share-result" hidden></div>
+  <details id="review-details" hidden><summary>Detailed architecture review</summary><div id="review-report"></div><button id="download-review">Download review JSON</button></details>
   <div class="app">
     <aside>
       <div class="groups" id="palette"></div>
@@ -54,6 +62,8 @@
   </div>
 </div>
 <script src="engine.js"></script>
+<script src="templates.js"></script>
+<script src="export.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

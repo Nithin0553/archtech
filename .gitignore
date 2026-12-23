@@ -6,3 +6,4 @@ data/
 *.sqlite-wal
 .DS_Store
 coverage/
+backups/

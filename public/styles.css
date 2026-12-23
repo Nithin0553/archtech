@@ -3,7 +3,7 @@ body{margin:0}
 [hidden]{display:none!important}
 /* Layout: palette on the left, verdict bar over a four-layer canvas */
 :root{
-  --bg:#f4f6f9; --panel:#000000; --ink:#18212f; --muted:#5b6678; --line:#d8dee8; --band:#f8f9fc;
+  --bg:#f4f6f9; --panel:#ffffff; --ink:#18212f; --muted:#5b6678; --line:#d8dee8; --band:#f8f9fc;
   --accent:#3552cc; --ok:#11795a; --ok-bg:#e5f4ed; --bad:#c22f28; --bad-bg:#fdebe9;
   --sans:"IBM Plex Sans",system-ui,sans-serif; --mono:"IBM Plex Mono",ui-monospace,monospace;
 }
@@ -102,3 +102,21 @@ body.readonly .tools button:not(#copy){display:none}
 body.readonly aside{display:none}
 body.readonly .app{grid-template-columns:minmax(0,1fr)}
 @media(max-width:760px){.workspace-title{flex-basis:100%}#project-list{flex-grow:1;max-width:none}.workspace{gap:7px}}
+
+/* Explicit light mode overrides the OS dark preference. */
+:root[data-theme="light"] {
+  --bg:#f4f6f9; --panel:#ffffff; --ink:#18212f; --muted:#5b6678; --line:#d8dee8; --band:#f8f9fc;
+  --accent:#3552cc; --ok:#11795a; --ok-bg:#e5f4ed; --bad:#c22f28; --bad-bg:#fdebe9;
+  color-scheme:light;
+}
+#history-list{flex:0 1 160px;min-width:120px}
+#cloud-status{min-width:0}
+.tools button{white-space:nowrap}
+@media(max-width:760px){.tools{width:100%}.tools button{flex:0 0 auto}}
+
+#review-details{border:1px solid var(--line);background:var(--panel);padding:10px 14px;margin:0 0 12px;border-radius:10px}
+#review-details summary{font-weight:600;cursor:pointer}
+#review-report{overflow-wrap:anywhere}
+#review-report li{margin:4px 0}
+#review-details button{margin-top:8px}
+#template-picker{min-width:160px;max-width:220px}
