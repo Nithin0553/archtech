@@ -1,64 +1,121 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Archtech — Visual system architecture editor</title>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f8fa">
+  <title>Archtech — Architecture workspace</title>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-<div class="wrap">
-  <header>
-    <div>
-      <h1>Archtech <span class="version">BETA</span></h1>
-      <p>Build an architecture by connecting components. Supported patterns turn green; unsupported connections are rejected. Review, save, and share your designs.</p>
-    </div>
-    <div class="tools">
-      <button id="review" title="Validate the complete architecture on the server">Review design</button>
-      <button id="undo">Undo</button>
-      <select id="template-picker" aria-label="Starter architectures"><option value="">Starter templates</option></select>
-      <button id="copy">Copy as text</button>
-      <button id="export-json" title="Download your editable design">Export JSON</button>
-      <button id="export-svg" title="Download a scalable architecture image">Export SVG</button>
-      <button id="export-png" title="Download an architecture image">Export PNG</button>
-      <button id="import-trigger" title="Import a previously exported JSON design">Import JSON</button>
-      <input id="import-file" type="file" accept=".json,application/json" hidden aria-label="Import architecture JSON">
-      <button id="theme" title="Switch color theme" aria-label="Switch between light and dark themes">Theme</button>
-      <button id="clear">Clear</button>
+<div class="shell">
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="Archtech home">
+      <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 28 28" fill="none"><rect x="3.5" y="3.5" width="8" height="8" rx="2"/><rect x="16.5" y="3.5" width="8" height="8" rx="2"/><rect x="10" y="16.5" width="8" height="8" rx="2"/><path d="M7.5 11.5v3h6.5m6.5-3v3H14m0 0v2"/></svg></span>
+      <span class="brand-name">archtech</span><span class="version">BETA</span>
+    </a>
+    <div class="top-actions">
+      <span id="cloud-status" role="status" aria-live="polite">Connecting to workspace…</span>
+      <button id="new-project" class="soft-button" type="button"><span aria-hidden="true">＋</span> New</button>
+      <button id="share-project" class="soft-button" type="button">Share</button>
+      <button id="save-project" class="primary" type="button">Save project</button>
     </div>
   </header>
-  <div class="workspace" id="workspace">
-    <div class="workspace-title"><label for="project-title">Project</label><input id="project-title" maxlength="80" value="Untitled architecture" autocomplete="off" aria-label="Project name"></div>
-    <select id="project-list" aria-label="Saved projects"><option value="">My saved projects</option></select>
-    <select id="history-list" aria-label="Project revisions" hidden><option value="">Project history</option></select>
-    <button id="new-project">New</button>
-    <button id="save-project" class="primary">Save project</button>
-    <button id="share-project">Share read-only</button>
-    <button id="unshare-project" hidden>Unshare</button>
-    <button id="delete-project" hidden>Delete saved</button>
-    <small id="cloud-status" role="status" aria-live="polite">Connecting…</small>
-  </div>
+
+  <section class="workspace" id="workspace" aria-label="Current project">
+    <div class="project-path">
+      <span class="breadcrumb">Workspace <span aria-hidden="true">/</span></span>
+      <label class="sr-only" for="project-title">Project name</label>
+      <input id="project-title" maxlength="80" value="Untitled architecture" autocomplete="off" aria-label="Project name">
+      <span class="draft-label">Guest workspace</span>
+    </div>
+    <div class="project-options">
+      <label class="sr-only" for="project-list">Saved projects</label>
+      <select id="project-list" aria-label="Saved projects"><option value="">My saved projects</option></select>
+      <select id="history-list" aria-label="Project revisions" hidden><option value="">Project history</option></select>
+      <details class="action-menu" id="project-menu">
+        <summary aria-label="More project actions" title="More project actions">Actions <span aria-hidden="true">⌄</span></summary>
+        <div class="menu-content">
+          <span class="menu-heading">PROJECT</span>
+          <button id="copy" type="button">Copy as text</button>
+          <button id="export-json" type="button">Export JSON</button>
+          <button id="export-svg" type="button">Export SVG</button>
+          <button id="export-png" type="button">Export PNG</button>
+          <button id="import-trigger" type="button">Import JSON</button>
+          <input id="import-file" type="file" accept=".json,application/json" hidden aria-label="Import architecture JSON">
+          <div class="menu-separator"></div>
+          <button id="unshare-project" type="button" hidden>Revoke share link</button>
+          <button id="clear" type="button">Clear canvas</button>
+          <button id="delete-project" class="danger-action" type="button" hidden>Delete saved project</button>
+        </div>
+      </details>
+    </div>
+  </section>
   <div id="share-result" hidden></div>
-  <details id="review-details" hidden><summary>Detailed architecture review</summary><div id="review-report"></div><button id="download-review">Download review JSON</button></details>
+
   <div class="app">
-    <aside>
+    <aside class="sidebar" id="component-sidebar" aria-label="Component library">
+      <div class="sidebar-header">
+        <div><span class="eyebrow">BUILD YOUR SYSTEM</span><h2>Components</h2></div>
+        <span class="component-count" id="component-count">21</span>
+      </div>
+      <label class="search-field" for="component-search">
+        <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="8.7" cy="8.7" r="5.7"/><path d="m13.1 13.1 4.2 4.2" stroke-linecap="round"/></svg>
+        <input id="component-search" type="search" autocomplete="off" placeholder="Search components…" aria-label="Search components">
+        <kbd>/</kbd>
+      </label>
       <div class="groups" id="palette"></div>
+      <div id="palette-empty" class="palette-empty" hidden>No matching components.</div>
       <form id="custom">
-        <label for="cname">Add your own</label>
-        <div class="row"><input id="cname" maxlength="40" placeholder="e.g. Redis, Stripe" autocomplete="off"><button>Add</button></div>
+        <label for="cname">Custom component</label>
+        <div class="custom-row"><input id="cname" maxlength="40" placeholder="e.g. Redis" autocomplete="off"><button type="submit" aria-label="Add custom component">Add</button></div>
       </form>
+      <p class="library-note">Click to add a block, or drag it onto the canvas.</p>
     </aside>
-    <main>
-      <div id="verdict" role="status" aria-live="polite"></div>
-      <div class="scroller" id="scroller">
-        <div id="canvas">
-          <div class="layers" aria-hidden="true"><div>Clients</div><div>Edge</div><div>Application</div><div>Data and messaging</div></div>
-          <svg id="wires" aria-label="Connections"></svg>
+
+    <main class="editor" aria-label="Architecture editor">
+      <div class="editor-header">
+        <div class="editor-title">
+          <button id="toggle-library" class="icon-button library-toggle" type="button" aria-expanded="false" aria-controls="component-sidebar" title="Toggle component library">☰</button>
+          <div><span class="eyebrow">DESIGN WORKSPACE</span><h2>Architecture canvas</h2></div>
+        </div>
+        <div class="editor-controls">
+          <select id="template-picker" aria-label="Starter architectures"><option value="">Use a template</option></select>
+          <button id="undo" class="icon-button" type="button" title="Undo (Ctrl/⌘ + Z)" aria-label="Undo">↶</button>
+          <button id="center-view" class="icon-button" type="button" title="Center diagram" aria-label="Center diagram">⌖</button>
+          <button id="grid-toggle" class="icon-button" type="button" aria-pressed="true" title="Toggle canvas grid" aria-label="Toggle canvas grid">▦</button>
+          <button id="review" class="review-button" type="button" title="Validate the complete architecture on the server">Review design <span aria-hidden="true">↗</span></button>
         </div>
       </div>
-      <div class="foot"><span id="summary"></span><span>Checks follow common real-world patterns, including basic security.</span></div>
+      <div class="canvas-frame">
+        <div class="scroller" id="scroller">
+          <div id="canvas">
+            <div class="layers" aria-hidden="true"><div>CLIENTS</div><div>EDGE</div><div>APPLICATION</div><div>DATA &amp; MESSAGING</div></div>
+            <svg id="wires" aria-label="Diagram connections"></svg>
+          </div>
+        </div>
+        <div class="canvas-footer"><span id="summary"></span><span class="canvas-hint">Drag to move · Drop onto another block to connect</span></div>
+      </div>
     </main>
+
+    <aside class="inspector" aria-label="Inspector and design review">
+      <div class="inspector-header">
+        <div><span class="eyebrow">LIVE FEEDBACK</span><h2>Inspector</h2></div>
+        <button id="theme" type="button" class="theme-button" title="Switch color theme" aria-label="Switch between light and dark themes">Theme</button>
+      </div>
+      <div id="verdict" role="status" aria-live="polite"></div>
+      <form id="rename-form" hidden>
+        <label for="node-name">Component name</label>
+        <div class="rename-row"><input id="node-name" maxlength="80" autocomplete="off" required><button type="submit">Rename</button></div>
+      </form>
+      <details id="review-details" hidden>
+        <summary>Architecture review <span aria-hidden="true">⌄</span></summary>
+        <div id="review-report"></div>
+        <button id="download-review" type="button">Download report</button>
+      </details>
+      <div class="inspector-tip"><strong>Quick tips</strong><p>Choose a component to inspect it. Select another block to create a connection.</p><div><kbd>/</kbd> Search <kbd>Esc</kbd> Deselect <kbd>⌘/Ctrl S</kbd> Save</div></div>
+    </aside>
   </div>
 </div>
 <script src="engine.js"></script>

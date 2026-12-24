@@ -63,6 +63,7 @@ function applySuggestion(sg){
 /* ---------- verdict bar ---------- */
 function say({kind = 'info', title, text = '', actions = [], extra}){
   const box = $('verdict');
+  $('rename-form').hidden = true;
   box.className = kind === 'info' ? '' : kind;
   const msg = document.createElement('div'); msg.className = 'msg';
   const head = document.createElement('strong'); head.textContent = (kind === 'ok' ? '✓ ' : kind === 'bad' ? '✕ ' : '') + title;
@@ -203,8 +204,36 @@ function selectNode(id){
       'Now click another component. Green outlines can connect, red dashed ones cannot.'].filter(Boolean).join(' ');
     say({title:`${n.name} selected`, text, actions:[del]});
   }
+  if (!shareToken){
+    const form = $('rename-form');
+    form.dataset.nodeId = id;
+    $('node-name').value = n.name;
+    form.hidden = false;
+  }
   render();
 }
+
+$('rename-form').addEventListener('submit', ev => {
+  ev.preventDefault();
+  if (shareToken) return;
+  const id = $('rename-form').dataset.nodeId;
+  const node = byId(id);
+  if (!node || selected !== id) return;
+  const name = $('node-name').value.trim().replace(/\s+/g,' ');
+  if (!name || name.length > 80) {
+    $('node-name').setCustomValidity('Choose a name of 1–80 characters.');
+    $('node-name').reportValidity();
+    return;
+  }
+  $('node-name').setCustomValidity('');
+  if (node.name === name) return;
+  remember(); node.name = name; save(); selectNode(id);
+  say({kind:'ok',title:'Component renamed',text:`Renamed to ${name}.`});
+  // Keep rename controls open after acknowledging the change.
+  $('rename-form').hidden = false;
+  $('node-name').value = name;
+});
+$('node-name').addEventListener('input', () => $('node-name').setCustomValidity(''));
 
 /* ---------- custom ---------- */
 let askClaude = null;
@@ -393,6 +422,11 @@ function bindNode(el, id){
     };
     el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
   });
+  el.addEventListener('dblclick', ev => {
+    if (shareToken) return;
+    ev.stopPropagation(); selectNode(id);
+    $('node-name').focus(); $('node-name').select();
+  });
   el.addEventListener('keydown', ev => {
     if (shareToken) return;
     if (ev.key === 'Enter' || ev.key === ' '){ ev.preventDefault(); activate(id); }
@@ -405,12 +439,26 @@ canvas.addEventListener('click', ev => {
 });
 
 /* ---------- palette ---------- */
-for (const [col, title] of ['Clients','Edge','Application','Data and messaging'].entries()){
+const componentSymbols = {
+  web:'▣',mobile:'▯',iot:'⌁',dns:'◎',cdn:'◫',waf:'◇',lb:'⇄',gateway:'⋈',
+  service:'▤',function:'ƒ',worker:'⚙',auth:'⊙',external:'↗',monitor:'⌁',
+  sql:'▥',nosql:'▦',cache:'≋',storage:'▧',search:'⌕',warehouse:'▤',queue:'⇥'
+};
+const collapsedPaletteGroups = new Set();
+for (const [col, title] of ['Clients','Edge','Application','Data and messaging'].entries()){ 
   const g = document.createElement('div'); g.className = 'group';
-  const h = document.createElement('h2'); h.textContent = title;
+  const h = document.createElement('button');
+  h.type='button';h.className='group-heading';h.setAttribute('aria-expanded','true');
+  h.textContent=title;
+  const caret=document.createElement('span');caret.textContent='⌄';caret.setAttribute('aria-hidden','true');h.append(caret);
+  h.addEventListener('click',()=>{
+    if (collapsedPaletteGroups.has(col)) collapsedPaletteGroups.delete(col);
+    else collapsedPaletteGroups.add(col);
+    filterPalette();
+  });
   const chips = document.createElement('div'); chips.className = 'chips';
   for (const type of Object.keys(T).filter(k => T[k][1] === col)){
-    const b = document.createElement('button'); b.type = 'button'; b.textContent = T[type][0]; b.dataset.type = type;
+    const b = document.createElement('button'); b.type = 'button'; b.textContent = T[type][0]; b.dataset.type = type; b.dataset.symbol=componentSymbols[type]||'□';
     let dragged = false;
     b.addEventListener('pointerdown', ev => {
       dragged = false;
@@ -449,6 +497,30 @@ for (const [col, title] of ['Clients','Edge','Application','Data and messaging']
   }
   g.append(h, chips); $('palette').append(g);
 }
+
+function filterPalette(){
+  const query=$('component-search').value.trim().toLowerCase();
+  let visible=0;
+  for (const group of $('palette').children){
+    let count=0;
+    for (const button of group.querySelectorAll('.chips button')){
+      const match=button.textContent.toLowerCase().includes(query)||button.dataset.type.includes(query);
+      button.hidden=!match;
+      if(match)count++;
+    }
+    group.hidden=count===0;
+    if(count){
+      visible+=count;
+      const column=Array.from($('palette').children).indexOf(group);
+      group.classList.toggle('is-collapsed',!query && collapsedPaletteGroups.has(column));
+      group.querySelector('.group-heading').setAttribute('aria-expanded',String(!group.classList.contains('is-collapsed')));
+    }
+  }
+  $('palette-empty').hidden=visible>0;
+  $('component-count').textContent=String(visible);
+}
+$('component-search').addEventListener('input',filterPalette);
+filterPalette();
 
 /* ---------- toolbar ---------- */
 function loadExample(){
@@ -739,3 +811,67 @@ async function initCloud(){
   }catch{status('Offline draft · run the Node.js server to save projects');setProjectControls();}
 }
 initCloud();
+
+/* ---------- compact workspace interactions ---------- */
+const gridKey='archtech-grid-visible';
+let showGrid=storageGet(gridKey)!=='false';
+function updateGrid(){
+  canvas.classList.toggle('grid-off',!showGrid);
+  $('grid-toggle').setAttribute('aria-pressed',String(showGrid));
+  $('grid-toggle').title=showGrid?'Hide canvas grid':'Show canvas grid';
+}
+updateGrid();
+$('grid-toggle').addEventListener('click',()=>{
+  showGrid=!showGrid;storageSet(gridKey,String(showGrid));updateGrid();
+});
+$('center-view').addEventListener('click',()=>{
+  const box=$('scroller');
+  const mx=S.nodes.length?S.nodes.reduce((sum,n)=>sum+n.x*canvas.clientWidth,0)/S.nodes.length:0;
+  const my=S.nodes.length?S.nodes.reduce((sum,n)=>sum+n.y+32,0)/S.nodes.length:0;
+  box.scrollTo({left:Math.max(0,mx-box.clientWidth/2),top:Math.max(0,my-box.clientHeight/2),behavior:'smooth'});
+});
+$('toggle-library').addEventListener('click',()=>{
+  const open=$('component-sidebar').classList.toggle('mobile-open');
+  $('toggle-library').setAttribute('aria-expanded',String(open));
+  if(open)$('component-search').focus();
+});
+function updateThemeButton(){
+  const mode=window.getComputedStyle(document.documentElement).colorScheme.includes('dark')?'dark':'light';
+  $('theme').textContent=mode==='dark'?'☀ Light':'☾ Dark';
+  $('theme').title=mode==='dark'?'Switch to light theme':'Switch to dark theme';
+}
+const originalThemeClick=$('theme').onclick;
+$('theme').onclick=()=>{originalThemeClick();updateThemeButton();};
+updateThemeButton();
+const actionMenu=$('project-menu');
+for(const button of actionMenu.querySelectorAll('button'))button.addEventListener('click',()=>{actionMenu.open=false;});
+document.addEventListener('pointerdown',ev=>{if(actionMenu.open&&!actionMenu.contains(ev.target))actionMenu.open=false;});
+document.addEventListener('keydown',ev=>{
+  const target=ev.target;
+  const typing=target instanceof HTMLElement && (target.matches('input,textarea,select')||target.isContentEditable);
+  if((ev.ctrlKey||ev.metaKey)&&ev.key.toLowerCase()==='s'){
+    ev.preventDefault();
+    if(!shareToken && !$('save-project').disabled)$('save-project').click();
+    return;
+  }
+  if((ev.ctrlKey||ev.metaKey)&&ev.key.toLowerCase()==='z'&&!typing){
+    ev.preventDefault();if(!shareToken)$('undo').click();return;
+  }
+  if(ev.key==='/'&&!typing&&!ev.ctrlKey&&!ev.metaKey&&!ev.altKey&&!shareToken){
+    ev.preventDefault();
+    if(window.matchMedia('(max-width:800px)').matches){
+      $('component-sidebar').classList.add('mobile-open');
+      $('toggle-library').setAttribute('aria-expanded','true');
+    }
+    $('component-search').focus();return;
+  }
+  if(ev.key==='Escape'){
+    if(actionMenu.open)actionMenu.open=false;
+    if(target===$('component-search')&&target.value){target.value='';filterPalette();return;}
+    if(!typing&&(selected||selectedEdge)){
+      selected=selectedEdge=null;
+      say({title:'Nothing selected',text:'Select a component to inspect it, or add a new block from the library.'});
+      render();
+    }
+  }
+});

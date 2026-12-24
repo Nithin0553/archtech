@@ -69,3 +69,21 @@ Full deployment preparation, operational gates, data safety and rollback details
 ## Deployment status
 
 The existing Dockerfile and Railway configuration remain available for a future **single-process** persistent-volume beta deployment. This patch does not deploy, create cloud resources, create credentials, install dependencies, or change GitHub. Public deployment needs a separate authorized rollout and the release gates above. Do not advertise this version as a security-certified production SaaS.
+
+## Updated workspace UI
+
+The workspace now uses a compact three-panel design: a searchable component library,
+central architecture canvas, and live inspector. Components and connections still use
+the original shared rule engine. In the inspector, selecting a node reveals its name,
+which can be edited without changing its type or connections. Double-clicking a node
+focuses that name field. The Actions menu holds portable exports and project-management
+tasks, while Save, Share, and Review remain visible. Canvas grid visibility is a local
+preference; nothing about the persisted diagram schema has changed.
+
+Shortcuts: `/` focuses component search, `Escape` clears search or selection,
+`Ctrl/⌘ + Z` undoes a canvas change, and `Ctrl/⌘ + S` saves to the guest workspace
+when online. On narrow screens, open the component library using the menu icon and
+swipe horizontally within the canvas to see all architecture layers.
+
+This is a UI refresh, not an identity/authentication upgrade. The production checklist
+at `docs/PRODUCTION_RELEASE.md` still applies.
